@@ -28,8 +28,7 @@ Other useful commands:
 docker compose logs -f app         # tail the API's logs
 docker compose restart app         # restart just the API (e.g. after an .env change)
 docker compose up --build -d app   # rebuild just the API after a code change, detached
-docker compose down                # stop everything, keep the Postgres volume
-docker compose down -v             # stop everything AND wipe seeded data
+docker compose down                # stop everything, keep the Postgres 
 ```
 
 Postgres is exposed on `localhost:5432` too, if you want to connect a GUI client

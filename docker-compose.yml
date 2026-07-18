@@ -1,0 +1,62 @@
+x-postgres-env: &postgres-env
+  POSTGRES_USER: postgres
+  POSTGRES_PASSWORD: postgres
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: 5432
+  POSTGRES_DB: dohainstitute
+  POSTGRES_SCHEMA: public
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: dohainstitute
+    ports:
+      - '5432:5432'
+    volumes:
+      - dohainstitute_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *postgres-env
+      JWT_SECRET: change-me-in-production
+      JWT_EXPIRES_IN: 8h
+      PORT: 3000
+      NOTIFICATION_BATCH_INTERVAL_MINUTES: 5
+    ports:
+      - '3000:3000'
+    command: sh -c "node scripts/with-database-url.js prisma migrate deploy && node dist/main"
+    healthcheck:
+      test: ['CMD', 'wget', '--spider', '-q', 'http://localhost:3000/health']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # One-off seeder: `docker compose run --rm seed`
+  seed:
+    build:
+      context: .
+      target: builder
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *postgres-env
+      SEED_SCALE: 1.0
+    command: npx ts-node prisma/seed.ts
+    profiles: ['tools']
+
+volumes:
+  dohainstitute_pgdata:

@@ -1,0 +1,145 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  EMPLOYEE
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(EMPLOYEE)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  managedDepartments DepartmentManager[]
+  assignedTasks      TaskAssignee[]
+  notifications      Notification[]
+
+  @@index([role])
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  departments Department[]
+}
+
+model Department {
+  id             String   @id @default(uuid())
+  name           String
+  organizationId String
+  createdAt      DateTime @default(now())
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projects     Project[]
+  managers     DepartmentManager[]
+
+  @@index([organizationId])
+}
+
+// Join table: which managers can act on which departments (many-to-many).
+model DepartmentManager {
+  id           String @id @default(uuid())
+  userId       String
+  departmentId String
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, departmentId])
+  @@index([departmentId])
+  @@index([userId])
+}
+
+model Project {
+  id           String   @id @default(uuid())
+  name         String
+  departmentId String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  tasks      Task[]
+
+  @@index([departmentId])
+}
+
+model Task {
+  id        String     @id @default(uuid())
+  title     String
+  status    TaskStatus @default(TODO)
+  projectId String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  project   Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignees TaskAssignee[]
+
+  @@index([projectId])
+  @@index([projectId, status])
+}
+
+// Join table: which employees are assigned to which tasks (many-to-many).
+model TaskAssignee {
+  id     String @id @default(uuid())
+  userId String
+  taskId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, taskId])
+  @@index([taskId])
+  @@index([userId])
+}
+
+// Raw activity inbox. Every mutation drops a row here instead of firing a
+// notification directly; the batch cron aggregates and clears it.
+model ActivityEvent {
+  id           String    @id @default(uuid())
+  resourceType String // "TASK" | "PROJECT"
+  resourceId   String
+  projectId    String?
+  departmentId String?
+  action       String // "UPDATED" | "CREATED" | "DELETED"
+  actorId      String
+  createdAt    DateTime  @default(now())
+  processedAt  DateTime?
+
+  @@index([processedAt, resourceType])
+  @@index([projectId])
+  @@index([departmentId])
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  message   String
+  meta      Json?
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
